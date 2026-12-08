@@ -5,6 +5,11 @@ Jede ausgelieferte Version bekommt einen Eintrag. Die App liest diese Datei unte
 
 Format: `## [Version] - Datum`, darunter optional `### Kategorie` und Stichpunkte mit `- `.
 
+## [1.2.1] - 2026-12-08
+
+### Geändert
+- Im Browser-Tab erscheint jetzt das Flammen-Symbol aus dem Orderdesk-Logo als Favicon (auch als Symbol beim Ablegen auf dem Home-Bildschirm). Ein in den Whitelabel-Einstellungen hochgeladenes eigenes Favicon hat weiterhin Vorrang
+
 ## [1.2.0] - 2026-12-08
 
 ### Neu

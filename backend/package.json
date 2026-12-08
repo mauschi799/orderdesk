@@ -1,6 +1,6 @@
 {
   "name": "orderdesk-backend",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Gas Lieferschein Disposition Backend",
   "main": "src/server.js",
   "scripts": {

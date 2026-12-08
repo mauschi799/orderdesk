@@ -96,14 +96,13 @@ const applyToDom = (settings: BrandSettings) => {
   document.title = settings.appName || 'Orderdesk';
 
   // Favicon
+  // Ein in den Whitelabel-Einstellungen hochgeladenes Favicon ersetzt das Standard-Favicon (Flammen-Icon)
   if (settings.favicon) {
-    let link = document.querySelector<HTMLLinkElement>("link[rel~='icon']");
-    if (!link) {
-      link = document.createElement('link');
-      link.rel = 'icon';
-      document.head.appendChild(link);
-    }
+    document.querySelectorAll("link[rel~='icon']").forEach(el => el.remove());
+    const link = document.createElement('link');
+    link.rel = 'icon';
     link.href = settings.favicon;
+    document.head.appendChild(link);
   }
 
   // Custom CSS
