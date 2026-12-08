@@ -5,6 +5,11 @@ Jede ausgelieferte Version bekommt einen Eintrag. Die App liest diese Datei unte
 
 Format: `## [Version] - Datum`, darunter optional `### Kategorie` und Stichpunkte mit `- `.
 
+## [1.2.3] - 2026-12-08
+
+### Geändert
+- Bestellauswertung: Bei vielen Kunden oder Artikeln wird die Tabelle jetzt automatisch kleiner dargestellt, damit alles auf einem Blatt bleibt (bis etwa 40 Kunden und 17 Artikel, Schrift bleibt lesbar). Nur wenn gewünscht, kommt der Anhang auf ein zweites Blatt. Erst bei noch größeren Auswertungen läuft die Tabelle auf weitere Blätter
+
 ## [1.2.2] - 2026-12-08
 
 ### Behoben

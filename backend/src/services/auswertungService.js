@@ -9,7 +9,6 @@ const numFmt = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 });
 const fmtDate = (ts) => dateFmt.format(new Date(ts));
 const fmtNum = (n) => numFmt.format(Math.round(n * 100) / 100);
 
-const MAX_ARTICLES_PER_BLOCK = 7;   // mehr Artikel → weitere Blöcke auf Folgeseiten (Querformat bleibt)
 
 // Netto GG: nur Artikelgruppe 101–109 (Gasfüllungen) mit hinterlegtem Gewicht – wie die Netto-GG-Anzeige im Orderdesk
 const isNettoGG = (p) => {
@@ -121,44 +120,89 @@ function renderPdf(agg, { anhang = false, ersteller = '', now = new Date() } = {
     };
     const rect = (x, yy, w, h, fill) => doc.save().rect(x, yy, w, h).fill(fill).restore();
     const hline = (x1, x2, yy, color = C.line, width = 0.5) => doc.save().moveTo(x1, yy).lineTo(x2, yy).lineWidth(width).stroke(color).restore();
-
-    // ── Kopf (Seite 1) ──
-    txt('Bestellauswertung', M, y, U, { font: 'Helvetica-Bold', size: 20 });
-    y += 26;
-    txt('Welche Ware wurde von wem wie oft bestellt – Summe über die ausgewählten Lieferscheine (nur Ware mit Netto GG)', M, y, U, { size: 9.5, color: C.gray });
-    y += 20;
+    const mid = (h, fs) => (h - fs) / 2 + 0.3;     // Text vertikal mittig in einer Zeile der Höhe h
 
     const datum = agg.dateFrom === null ? '–' :
       (fmtDate(agg.dateFrom) === fmtDate(agg.dateTo) ? fmtDate(agg.dateFrom) : `${fmtDate(agg.dateFrom)} – ${fmtDate(agg.dateTo)}`);
+    const ex = agg.excluded;
+    const noteText = 'Berücksichtigt sind nur Positionen mit Netto GG (Artikelgruppe 101–109, Gewicht hinterlegt). Zahlen = bestellte Stück laut Lieferscheinen · „·“ = nicht bestellt · ' +
+      'LS = Anzahl der einbezogenen Lieferscheine · Bestelldatum = Erstelldatum des Lieferscheins · Netto GG = Füllgewicht × Stück. ' +
+      `Nicht gezählt: ${ex.positions} Position${ex.positions === 1 ? '' : 'en'} ohne Netto GG (z. B. Zubehör, Pfand) in ${ex.lieferscheine} Lieferschein${ex.lieferscheine === 1 ? '' : 'en'}` +
+      `${ex.negative ? `; ${ex.negative} negative Menge${ex.negative === 1 ? '' : 'n'} (Rückgaben) bleiben außen vor` : ''}.`;
+
+    // ── Skalierung: Die Tabelle wird so groß wie möglich dargestellt, aber nur so groß, dass alles auf ein Blatt passt ──
+    // Schriften, Zeilenhöhen und Spaltenbreiten schrumpfen gemeinsam (mit Untergrenzen für die Lesbarkeit).
+    const S_MIN = 0.4;
+    const metrics = (s, nA, withSum) => {
+      const m = (v, min) => Math.max(min, v * s);
+      const k = {
+        s,
+        fTitle: m(20, 14), fSub: m(9.5, 7), showSub: s >= 0.6,
+        metaH: m(38, 26), fMetaK: m(7, 5.5), fMetaV: m(10, 7.5), gapMeta: m(16, 7),
+        bandH: m(18, 11), fBand: m(7.5, 5.5),
+        headH: m(38, 34), fHn: m(7, 5.5), fHname: m(8, 6), fHlab: m(9, 6.5),
+        rowH: m(28, 11.5), fName: m(9.5, 6), fSubr: m(7, 5.2), fNum: m(11.5, 7), fDate: m(9, 6),
+        totH: m(24, 15), fTot: m(11.5, 7.5), extraH: m(14, 9), fExtra: m(7.5, 5.2), fNote: m(7.5, 5.3),
+        wDate: m(66, 44), wLs: m(26, 18), wStk: withSum ? m(56, 38) : 0, wKg: withSum ? m(66, 46) : 0,
+        kundeMin: m(130, 88), awMin: m(52, 30),
+      };
+      k.titleAdv = k.fTitle * 1.3;
+      k.subAdv = k.showSub ? k.fSub * 1.25 + m(8, 4) : 4;
+      k.compact = k.rowH < 22;                 // enge Zeilen: Kundenname und Zusatz in einer Zeile
+      k.sumW = k.wStk + k.wKg;
+      k.aw = Math.min(88, Math.floor((U - k.kundeMin - k.wDate - k.wLs - k.sumW) / Math.max(nA, 1)));
+      k.wKunde = U - k.wDate - k.wLs - nA * k.aw - k.sumW;
+      return k;
+    };
+    const noteHeight = (k) => { doc.font('Helvetica').fontSize(k.fNote); return doc.heightOfString(noteText, { width: U, lineGap: 1.5 * k.s }); };
+    const neededHeight = (k, nRows) => k.titleAdv + k.subAdv + k.metaH + k.gapMeta + k.bandH + k.headH + nRows * k.rowH + k.totH + 2 * k.extraH + 6 + noteHeight(k);
+
+    // Nur bei extrem vielen Artikeln (mehr als bei kleinster Schrift in eine Zeile passen) wird in Blöcke geteilt
+    const kMin = metrics(S_MIN, 1, true);
+    const maxCols = Math.max(1, Math.floor((U - kMin.kundeMin - kMin.wDate - kMin.wLs - kMin.sumW) / kMin.awMin));
+    const blocks = [];
+    for (let i = 0; i < agg.articles.length; i += maxCols) blocks.push(agg.articles.slice(i, i + maxCols));
+
+    let scale = S_MIN;
+    if (blocks.length === 1) {
+      for (let t = 1; t >= S_MIN - 1e-9; t -= 0.01) {
+        const k = metrics(t, blocks[0].length, true);
+        if (k.aw >= k.awMin && M + neededHeight(k, agg.customers.length) <= BOTTOM) { scale = t; break; }
+      }
+    } else {
+      for (let t = 0.8; t >= S_MIN - 1e-9; t -= 0.01) { if (metrics(t, blocks[0].length, true).aw >= metrics(t, 1, true).awMin) { scale = t; break; } }
+    }
+
+    // ── Kopf (Seite 1) ──
+    const k0 = metrics(scale, blocks[0].length, blocks.length === 1);
+    txt('Bestellauswertung', M, y, U, { font: 'Helvetica-Bold', size: k0.fTitle });
+    y += k0.titleAdv;
+    if (k0.showSub) txt('Welche Ware wurde von wem wie oft bestellt – Summe über die ausgewählten Lieferscheine (nur Ware mit Netto GG)', M, y, U, { size: k0.fSub, color: C.gray });
+    y += k0.subAdv;
+
     const metaCells = [
       ['BESTELLDATUM', datum, 150], ['LIEFERSCHEINE', String(agg.used.length), 85], ['KUNDEN', String(agg.customers.length), 65],
       ['ARTIKEL', String(agg.articles.length), 65], ['LAGER', agg.lager.join(', ') || '–', 140], ['STÜCK', fmtNum(agg.totStk), 70],
       ['NETTO GG', `${fmtNum(agg.totKg)} kg`, U - (150 + 85 + 65 + 65 + 140 + 70)],
     ];
-    rect(M, y, U, 38, C.zebra);
-    doc.save().rect(M, y, U, 38).lineWidth(0.6).stroke(C.line).restore();
+    rect(M, y, U, k0.metaH, C.zebra);
+    doc.save().rect(M, y, U, k0.metaH).lineWidth(0.6).stroke(C.line).restore();
     let mx = M;
-    metaCells.forEach(([k, v, w], i) => {
-      if (i) doc.save().moveTo(mx, y).lineTo(mx, y + 38).lineWidth(0.4).stroke(C.line).restore();
-      txt(k, mx + 8, y + 6, w - 12, { size: 7, color: C.gray });
-      txt(v, mx + 8, y + 18, w - 12, { font: 'Helvetica-Bold', size: 10 });
+    metaCells.forEach(([kk, v, w], i) => {
+      if (i) doc.save().moveTo(mx, y).lineTo(mx, y + k0.metaH).lineWidth(0.4).stroke(C.line).restore();
+      txt(kk, mx + 8, y + k0.metaH * 0.15, w - 12, { size: k0.fMetaK, color: C.gray });
+      txt(v, mx + 8, y + k0.metaH * 0.15 + k0.fMetaK + 3, w - 12, { font: 'Helvetica-Bold', size: k0.fMetaV });
       mx += w;
     });
-    y += 38 + 16;
+    y += k0.metaH + k0.gapMeta;
 
-    // ── Kreuztabelle in Blöcken à max. 7 Artikel ──
-    const blocks = [];
-    for (let i = 0; i < agg.articles.length; i += MAX_ARTICLES_PER_BLOCK) blocks.push(agg.articles.slice(i, i + MAX_ARTICLES_PER_BLOCK));
-
-    const W_DATE = 66, W_LS = 26, W_STK = 56, W_KG = 66, ROW_H = 28;
-
+    // ── Kreuztabelle ──
     blocks.forEach((blockArts, bi) => {
       const isLast = bi === blocks.length - 1;
-      const offset = bi * MAX_ARTICLES_PER_BLOCK;
+      const offset = bi * maxCols;
       const nA = blockArts.length;
-      const sumW = isLast ? W_STK + W_KG : 0;
-      const aw = Math.min(88, Math.floor((U - 130 - W_DATE - W_LS - sumW) / nA));
-      const wKunde = U - W_DATE - W_LS - nA * aw - sumW;
+      const k = metrics(scale, nA, isLast);
+      const { aw, wKunde, wDate: W_DATE, wLs: W_LS, wStk: W_STK, wKg: W_KG, sumW, rowH: ROW_H } = k;
       const xDate = M + wKunde, xLs = xDate + W_DATE, xArt = xLs + W_LS, xSum = xArt + nA * aw;
 
       if (bi > 0) {
@@ -175,93 +219,100 @@ function renderPdf(agg, { anhang = false, ersteller = '', now = new Date() } = {
       };
       const header = () => {
         // Band
-        rect(xArt, y, nA * aw, 18, C.band);
+        rect(xArt, y, nA * aw, k.bandH, C.band);
         // Bandtext je nach verfügbarer Breite (bei wenigen Artikeln ist das Band schmal)
         const teil = blocks.length > 1 ? `  (Teil ${bi + 1} von ${blocks.length})` : '';
         const label = [`GASFÜLLUNGEN MIT NETTO GG  –  bestellte Stück${teil}`, `GASFÜLLUNGEN – bestellte Stück${teil}`, `BESTELLTE STÜCK${teil}`, 'STÜCK']
-          .find(t => (doc.font('Helvetica').fontSize(7.5), doc.widthOfString(t)) <= nA * aw - 8) || 'STÜCK';
-        txt(label, xArt, y + 5.5, nA * aw, { size: 7.5, color: '#FFFFFF', align: 'center' });
+          .find(t => (doc.font('Helvetica').fontSize(k.fBand), doc.widthOfString(t)) <= nA * aw - 8) || 'STÜCK';
+        txt(label, xArt, y + mid(k.bandH, k.fBand), nA * aw, { size: k.fBand, color: '#FFFFFF', align: 'center' });
         if (isLast) {
-          rect(xSum, y, sumW, 18, C.band2);
-          txt(blocks.length > 1 ? 'SUMMEN (ALLE ARTIKEL)' : 'SUMMEN', xSum, y + 5.5, sumW, { size: 7.5, color: '#FFFFFF', align: 'center' });
+          rect(xSum, y, sumW, k.bandH, C.band2);
+          txt(blocks.length > 1 ? 'SUMMEN (ALLE ARTIKEL)' : 'SUMMEN', xSum, y + mid(k.bandH, k.fBand), sumW, { size: k.fBand, color: '#FFFFFF', align: 'center' });
         }
-        y += 18;
+        y += k.bandH;
         headTop = y;
         // Kopfzeile
-        const hh = 38;
+        const hh = k.headH;
         rect(M, y, U, hh, C.slate);
-        txt('Kunde', M + 7, y + 14, wKunde - 10, { font: 'Helvetica-Bold', size: 9, color: '#FFFFFF' });
-        txt('Bestell-\ndatum', xDate, y + 8, W_DATE, { font: 'Helvetica-Bold', size: 8, color: '#FFFFFF', align: 'center', height: 26 });
-        txt('LS', xLs, y + 14, W_LS, { font: 'Helvetica-Bold', size: 8.5, color: '#FFFFFF', align: 'center' });
+        txt('Kunde', M + 6, y + mid(hh, k.fHlab), wKunde - 10, { font: 'Helvetica-Bold', size: k.fHlab, color: '#FFFFFF' });
+        txt('Bestell-\ndatum', xDate, y + (hh - 2.3 * k.fHlab * 0.9) / 2, W_DATE, { font: 'Helvetica-Bold', size: k.fHlab * 0.9, color: '#FFFFFF', align: 'center', height: 2.6 * k.fHlab * 0.9 });
+        txt('LS', xLs, y + mid(hh, k.fHlab), W_LS, { font: 'Helvetica-Bold', size: k.fHlab, color: '#FFFFFF', align: 'center' });
+        const ny = y + 3 + k.fHn + 2;
         blockArts.forEach((a, i) => {
           const x = xArt + i * aw;
-          txt(a.nr, x, y + 4, aw, { size: 7, color: C.light, align: 'center' });
-          txt(a.name, x + 2, y + 13, aw - 4, { font: 'Helvetica-Bold', size: 8, color: '#FFFFFF', align: 'center', height: 21 });
+          txt(a.nr, x, y + 3, aw, { size: k.fHn, color: C.light, align: 'center' });
+          txt(a.name, x + 1.5, ny, aw - 3, { font: 'Helvetica-Bold', size: k.fHname, color: '#FFFFFF', align: 'center', height: hh - (ny - y) - 2 });
         });
         if (isLast) {
-          txt('Stück', xSum, y + 14, W_STK, { font: 'Helvetica-Bold', size: 8.5, color: '#FFFFFF', align: 'center' });
-          txt('Netto GG\nin kg', xSum + W_STK, y + 8, W_KG, { font: 'Helvetica-Bold', size: 8.5, color: '#FFFFFF', align: 'center', height: 26 });
+          txt('Stück', xSum, y + mid(hh, k.fHlab), W_STK, { font: 'Helvetica-Bold', size: k.fHlab, color: '#FFFFFF', align: 'center' });
+          txt('Netto GG\nin kg', xSum + W_STK, y + (hh - 2.3 * k.fHlab) / 2, W_KG, { font: 'Helvetica-Bold', size: k.fHlab, color: '#FFFFFF', align: 'center', height: 2.6 * k.fHlab });
         }
         y += hh;
       };
 
       header();
+      const reserve = isLast ? k.totH + 2 * k.extraH + 6 : 0;     // Platz für Summenzeilen auf der letzten Seite
       agg.customers.forEach((c, ci) => {
-        if (y + ROW_H > BOTTOM - (isLast ? 56 : 0)) { frame(y); doc.addPage(); y = M; header(); }
+        if (y + ROW_H > BOTTOM - reserve) { frame(y); doc.addPage(); y = M; header(); }
         if (ci % 2 === 1) rect(M, y, U, ROW_H, C.zebra);
         if (isLast) rect(xSum, y, sumW, ROW_H, C.sumLight);
-        txt(c.name, M + 7, y + 5, wKunde - 12, { font: 'Helvetica-Bold', size: 9.5 });
-        txt(`${c.nr ? `Kd.-Nr. ${c.nr}` : ''}${c.nr && c.ort ? '  ·  ' : ''}${c.ort}`, M + 7, y + 17, wKunde - 12, { size: 7, color: C.gray });
-        // Bestelldatum = Erstelldatum der Lieferscheine; bei mehreren Tagen "bis …"
         const d1 = fmtDate(c.first), d2 = fmtDate(c.last);
-        if (d1 === d2) txt(d1, xDate, y + 9, W_DATE, { size: 9, align: 'center' });
-        else { txt(d1, xDate, y + 5, W_DATE, { size: 9, align: 'center' }); txt(`bis ${d2}`, xDate, y + 17, W_DATE, { size: 7, color: C.gray, align: 'center' }); }
-        txt(String(c.ls), xLs, y + 9, W_LS, { size: 9, color: C.gray, align: 'center' });
+        const sub = `${c.nr ? `Kd.-Nr. ${c.nr}` : ''}${c.nr && c.ort ? '  ·  ' : ''}${c.ort}`;
+        if (k.compact) {
+          // enge Zeile: Name fett, Kundennr./Ort grau dahinter (wenn Platz)
+          txt(c.name, M + 5, y + mid(ROW_H, k.fName), wKunde - 8, { font: 'Helvetica-Bold', size: k.fName });
+          doc.font('Helvetica-Bold').fontSize(k.fName);
+          const nw = doc.widthOfString(c.name), rest = wKunde - 8 - nw - 4;
+          if (sub && rest > 28) txt(sub, M + 5 + nw + 4, y + mid(ROW_H, k.fSubr), rest, { size: k.fSubr, color: C.gray });
+          const dTxt = d1 === d2 ? d1 : `${d1.slice(0, 6)}–${d2.slice(0, 6)}${d2.slice(8)}`;
+          txt(dTxt, xDate, y + mid(ROW_H, k.fDate), W_DATE, { size: k.fDate, align: 'center' });
+        } else {
+          txt(c.name, M + 7, y + ROW_H * 0.18, wKunde - 12, { font: 'Helvetica-Bold', size: k.fName });
+          txt(sub, M + 7, y + ROW_H * 0.6, wKunde - 12, { size: k.fSubr, color: C.gray });
+          // Bestelldatum = Erstelldatum der Lieferscheine; bei mehreren Tagen "bis …"
+          if (d1 === d2) txt(d1, xDate, y + mid(ROW_H, k.fDate), W_DATE, { size: k.fDate, align: 'center' });
+          else { txt(d1, xDate, y + ROW_H * 0.18, W_DATE, { size: k.fDate, align: 'center' }); txt(`bis ${d2}`, xDate, y + ROW_H * 0.6, W_DATE, { size: k.fSubr, color: C.gray, align: 'center' }); }
+        }
+        txt(String(c.ls), xLs, y + mid(ROW_H, k.fDate), W_LS, { size: k.fDate, color: C.gray, align: 'center' });
         blockArts.forEach((a, i) => {
           const q = c.qty[a.key];
           const x = xArt + i * aw;
-          if (q) txt(fmtNum(q), x, y + 8, aw, { font: 'Helvetica-Bold', size: 11.5, align: 'center' });
-          else txt('·', x, y + 8, aw, { size: 11, color: C.line, align: 'center' });
+          if (q) txt(fmtNum(q), x, y + mid(ROW_H, k.fNum), aw, { font: 'Helvetica-Bold', size: k.fNum, align: 'center' });
+          else txt('·', x, y + mid(ROW_H, k.fNum), aw, { size: k.fNum, color: C.line, align: 'center' });
         });
         if (isLast) {
-          txt(fmtNum(c.stk), xSum, y + 8, W_STK, { font: 'Helvetica-Bold', size: 11.5, align: 'center' });
-          txt(fmtNum(c.kg), xSum + W_STK, y + 8, W_KG, { font: 'Helvetica-Bold', size: 11.5, color: C.orange, align: 'center' });
+          txt(fmtNum(c.stk), xSum, y + mid(ROW_H, k.fNum), W_STK, { font: 'Helvetica-Bold', size: k.fNum, align: 'center' });
+          txt(fmtNum(c.kg), xSum + W_STK, y + mid(ROW_H, k.fNum), W_KG, { font: 'Helvetica-Bold', size: k.fNum, color: C.orange, align: 'center' });
         }
         y += ROW_H;
         hline(M, M + U, y, C.line, 0.4);
       });
 
       // Summenzeile + Zusatzzeilen
-      const totH = 24;
-      rect(M, y, U, totH, C.sum);
+      rect(M, y, U, k.totH, C.sum);
       hline(M, M + U, y, C.orange, 1.2);
-      txt('Gesamt', M + 7, y + 7, wKunde - 12, { font: 'Helvetica-Bold', size: 10.5 });
-      txt(String(agg.used.length), xLs, y + 8, W_LS, { font: 'Helvetica-Bold', size: 9, align: 'center' });
-      blockArts.forEach((a, i) => txt(fmtNum(agg.totQty[offset + i]), xArt + i * aw, y + 6, aw, { font: 'Helvetica-Bold', size: 11.5, align: 'center' }));
+      txt('Gesamt', M + 6, y + mid(k.totH, k.fTot), wKunde - 12, { font: 'Helvetica-Bold', size: k.fTot * 0.92 });
+      txt(String(agg.used.length), xLs, y + mid(k.totH, k.fDate), W_LS, { font: 'Helvetica-Bold', size: k.fDate, align: 'center' });
+      blockArts.forEach((a, i) => txt(fmtNum(agg.totQty[offset + i]), xArt + i * aw, y + mid(k.totH, k.fTot), aw, { font: 'Helvetica-Bold', size: k.fTot, align: 'center' }));
       if (isLast) {
-        txt(fmtNum(agg.totStk), xSum, y + 5.5, W_STK, { font: 'Helvetica-Bold', size: 12, align: 'center' });
-        txt(fmtNum(agg.totKg), xSum + W_STK, y + 5.5, W_KG, { font: 'Helvetica-Bold', size: 12, color: C.orange, align: 'center' });
+        txt(fmtNum(agg.totStk), xSum, y + mid(k.totH, k.fTot), W_STK, { font: 'Helvetica-Bold', size: k.fTot, align: 'center' });
+        txt(fmtNum(agg.totKg), xSum + W_STK, y + mid(k.totH, k.fTot), W_KG, { font: 'Helvetica-Bold', size: k.fTot, color: C.orange, align: 'center' });
       }
-      y += totH;
+      y += k.totH;
       const tableBottom = y;
-      txt('Netto GG in kg', M + 7, y + 3, wKunde - 12, { size: 7, color: C.gray });
-      blockArts.forEach((a, i) => txt(fmtNum(agg.totQty[offset + i] * a.kg), xArt + i * aw, y + 3, aw, { size: 8, color: C.gray, align: 'center' }));
-      y += 14;
-      txt('bestellt von … Kunden', M + 7, y + 1, wKunde - 12, { size: 7, color: C.gray });
-      blockArts.forEach((a, i) => txt(String(agg.totCust[offset + i]), xArt + i * aw, y + 1, aw, { size: 8, color: C.gray, align: 'center' }));
-      y += 14;
+      txt('Netto GG in kg', M + 6, y + mid(k.extraH, k.fExtra), wKunde - 12, { size: k.fExtra, color: C.gray });
+      blockArts.forEach((a, i) => txt(fmtNum(agg.totQty[offset + i] * a.kg), xArt + i * aw, y + mid(k.extraH, k.fExtra), aw, { size: k.fExtra, color: C.gray, align: 'center' }));
+      y += k.extraH;
+      txt('bestellt von … Kunden', M + 6, y + mid(k.extraH, k.fExtra), wKunde - 12, { size: k.fExtra, color: C.gray });
+      blockArts.forEach((a, i) => txt(String(agg.totCust[offset + i]), xArt + i * aw, y + mid(k.extraH, k.fExtra), aw, { size: k.fExtra, color: C.gray, align: 'center' }));
+      y += k.extraH;
       // Rahmen + Spaltentrenner
       frame(tableBottom);
 
       if (isLast) {
         y += 6;
-        const ex = agg.excluded;
-        const note = 'Berücksichtigt sind nur Positionen mit Netto GG (Artikelgruppe 101–109, Gewicht hinterlegt). Zahlen = bestellte Stück laut Lieferscheinen · „·“ = nicht bestellt · ' +
-          'LS = Anzahl der einbezogenen Lieferscheine · Bestelldatum = Erstelldatum des Lieferscheins · Netto GG = Füllgewicht × Stück. ' +
-          `Nicht gezählt: ${ex.positions} Position${ex.positions === 1 ? '' : 'en'} ohne Netto GG (z. B. Zubehör, Pfand) in ${ex.lieferscheine} Lieferschein${ex.lieferscheine === 1 ? '' : 'en'}` +
-          `${ex.negative ? `; ${ex.negative} negative Menge${ex.negative === 1 ? '' : 'n'} (Rückgaben) bleiben außen vor` : ''}.`;
-        if (y + 34 > BOTTOM) { doc.addPage(); y = M; }
-        doc.font('Helvetica').fontSize(7.5).fillColor(C.gray).text(note, M, y, { width: U, lineGap: 1.5 });
+        if (y + noteHeight(k) > BOTTOM) { doc.addPage(); y = M; }
+        doc.font('Helvetica').fontSize(k.fNote).fillColor(C.gray).text(noteText, M, y, { width: U, lineGap: 1.5 * k.s });
       }
     });
 
@@ -333,4 +384,4 @@ function renderPdf(agg, { anhang = false, ersteller = '', now = new Date() } = {
   });
 }
 
-module.exports = { aggregate, renderPdf, isNettoGG, MAX_ARTICLES_PER_BLOCK };
+module.exports = { aggregate, renderPdf, isNettoGG };
