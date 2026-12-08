@@ -6,6 +6,8 @@ const Warehouse = require('../models/Warehouse');
 const { auth, requireRole } = require('../middleware/auth');
 const { createAuditLog } = require('../services/auditService');
 const { notifyStatusChange, notifyLagerChange } = require('../services/pushService');
+const { aggregate, renderPdf } = require('../services/auswertungService');
+const mongoose = require('mongoose');
 
 const router = express.Router();
 
@@ -49,6 +51,34 @@ router.get('/', auth, async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ message: err.message });
+  }
+});
+
+// POST /api/deliveries/auswertung  { ids: [...], anhang?: boolean }
+// Bestellauswertung als PDF: Kunden × Ware (nur Positionen mit Netto GG) für die gewählten Lieferscheine
+router.post('/auswertung', auth, requireRole('administrator', 'disponent', 'lagerist', 'viewer'), async (req, res) => {
+  try {
+    const raw = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const ids = [...new Set(raw.map(String).filter(id => mongoose.Types.ObjectId.isValid(id)))];
+    if (!ids.length) return res.status(400).json({ message: 'Bitte mindestens einen Lieferschein auswählen' });
+    if (ids.length > 5000) return res.status(400).json({ message: 'Zu viele Lieferscheine ausgewählt (maximal 5000)' });
+
+    const [deliveries, warehouses] = await Promise.all([
+      Delivery.find({ _id: { $in: ids } }).select('lieferscheinNr kunde lager lieferdatum erstelltAm createdAt positionen').lean(),
+      Warehouse.find().select('code name').lean(),
+    ]);
+    const lagerNames = Object.fromEntries(warehouses.map(w => [w.code, w.name]));
+    const agg = aggregate(deliveries, { lagerNames });
+    if (!agg.articles.length) {
+      return res.status(400).json({ message: 'In den ausgewählten Lieferscheinen gibt es keine Positionen mit Netto GG (Gasfüllungen mit Gewicht).' });
+    }
+    const pdf = await renderPdf(agg, { anhang: !!req.body.anhang, ersteller: req.user.name });
+    const stamp = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin' }).format(new Date());   // JJJJ-MM-TT
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="Bestellauswertung_${stamp}.pdf"`, 'Content-Length': pdf.length });
+    res.send(pdf);
+  } catch (err) {
+    console.error('[Auswertung]', err);
+    res.status(500).json({ message: 'Auswertung konnte nicht erstellt werden: ' + err.message });
   }
 });
 

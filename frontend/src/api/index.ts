@@ -55,6 +55,12 @@ export const deliveriesApi = {
     api.patch('/deliveries/kanban/move', { deliveryId, spalte, position }).then(r => r.data),
   history: (id: string) =>
     api.get(`/deliveries/${id}/history`).then(r => r.data),
+  // Bestellauswertung (Kunden × Ware mit Netto GG) als PDF für die gewählten Lieferscheine
+  auswertung: async (ids: string[], anhang: boolean) => {
+    const r = await api.post('/deliveries/auswertung', { ids, anhang }, { responseType: 'blob', timeout: 90000 });
+    const m = /filename="?([^";]+)"?/.exec(r.headers['content-disposition'] || '');
+    return { blob: r.data as Blob, filename: m?.[1] || 'Bestellauswertung.pdf' };
+  },
 };
 
 // Users

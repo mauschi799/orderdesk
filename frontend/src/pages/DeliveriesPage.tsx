@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Search, Plus, Package, Filter, X } from 'lucide-react';
+import { Search, Plus, Package, Filter, X, FileBarChart } from 'lucide-react';
 import { deliveriesApi, warehousesApi } from '../api';
 import { Delivery, Warehouse } from '../types';
 import { PageHeader, Card, StatusBadge, LagerBadge, Button, EmptyState } from '../components/ui';
@@ -26,6 +26,12 @@ export default function DeliveriesPage() {
   const [lager, setLager] = useState('');
   const [page, setPage] = useState(1);
 
+  // Auswahl für die Bestellauswertung (bleibt beim Blättern und Filtern erhalten)
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [anhang, setAnhang] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [reportError, setReportError] = useState('');
+
   const { data, isLoading } = useQuery({
     queryKey: ['deliveries', search, status, lager, page],
     queryFn: () => deliveriesApi.list({ search, status, lager, page, limit: 30 }),
@@ -44,6 +50,37 @@ export default function DeliveriesPage() {
 
   const hasFilters = search || status || lager;
 
+  const rows: Delivery[] = data?.deliveries ?? [];
+  const allOnPage = rows.length > 0 && rows.every(d => selected.has(d._id));
+  const someOnPage = rows.some(d => selected.has(d._id));
+  const total: number = data?.pagination?.total ?? 0;
+  const toggleOne = (id: string) => setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const togglePage = () => setSelected(prev => { const n = new Set(prev); rows.forEach(d => allOnPage ? n.delete(d._id) : n.add(d._id)); return n; });
+  const selectAllMatches = async () => {
+    setReportError('');
+    try {
+      const r = await deliveriesApi.list({ search, status, lager, page: 1, limit: 5000 });
+      setSelected(new Set((r.deliveries as Delivery[]).map(d => d._id)));
+      if (r.pagination.total > 5000) setReportError('Es werden die ersten 5000 Treffer ausgewählt – bitte Filter weiter eingrenzen.');
+    } catch { setReportError('Treffer konnten nicht ausgewählt werden'); }
+  };
+
+  const createReport = async () => {
+    setBusy(true); setReportError('');
+    try {
+      const { blob, filename } = await deliveriesApi.auswertung([...selected], anhang);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err: any) {
+      // Fehlertext kommt bei blob-Antworten als JSON im Blob
+      let msg = 'Auswertung konnte nicht erstellt werden';
+      try { const t = await err.response?.data?.text?.(); if (t) msg = JSON.parse(t).message || msg; } catch { /* Standardtext */ }
+      setReportError(msg);
+    } finally { setBusy(false); }
+  };
+
   return (
     <div>
       <PageHeader
@@ -51,6 +88,12 @@ export default function DeliveriesPage() {
         subtitle={`${data?.pagination?.total ?? 0} Lieferscheine gesamt`}
         actions={
           <div className="flex items-center gap-2">
+            <Button size="sm" variant="outline" loading={busy} disabled={selected.size === 0}
+              title={selected.size === 0 ? 'Zuerst Lieferscheine in der Liste auswählen' : 'Bestellauswertung als PDF erstellen'}
+              onClick={createReport}>
+              <FileBarChart className="w-3.5 h-3.5" />
+              Auswertung (PDF){selected.size > 0 ? ` · ${selected.size}` : ''}
+            </Button>
             {hasRole('administrator', 'disponent') && (
               <Button size="sm" onClick={() => navigate('/lieferscheine/neu')}>
                 <Plus className="w-3.5 h-3.5" />
@@ -101,6 +144,26 @@ export default function DeliveriesPage() {
         </div>
       </div>
 
+      {/* Auswahl-Leiste */}
+      {(selected.size > 0 || reportError) && (
+        <div className="px-6 py-2.5 bg-orange-50 border-b border-orange-200 flex items-center gap-4 flex-wrap text-sm">
+          {selected.size > 0 && (
+            <>
+              <span className="font-semibold text-orange-800">{selected.size} Lieferschein{selected.size === 1 ? '' : 'e'} ausgewählt</span>
+              {total > rows.length && selected.size < total && (
+                <button onClick={selectAllMatches} className="text-orange-700 underline hover:text-orange-900">Alle {total} Treffer auswählen</button>
+              )}
+              <button onClick={() => setSelected(new Set())} className="text-slate-600 underline hover:text-slate-800">Auswahl aufheben</button>
+              <label className="flex items-center gap-1.5 text-slate-700 cursor-pointer ml-auto">
+                <input type="checkbox" checked={anhang} onChange={e => setAnhang(e.target.checked)} className="accent-orange-500" />
+                Anhang beifügen (Artikelverzeichnis &amp; Lieferscheinliste)
+              </label>
+            </>
+          )}
+          {reportError && <span className="text-red-600">{reportError}</span>}
+        </div>
+      )}
+
       {/* Table */}
       <div className="p-6">
         <Card>
@@ -108,6 +171,10 @@ export default function DeliveriesPage() {
             <table className="w-full">
               <thead>
                 <tr className="border-b border-slate-100">
+                  <th className="w-10 pl-4 py-3">
+                    <input type="checkbox" aria-label="Alle Lieferscheine dieser Seite auswählen" className="accent-orange-500 cursor-pointer"
+                      checked={allOnPage} ref={el => { if (el) el.indeterminate = someOnPage && !allOnPage; }} onChange={togglePage} />
+                  </th>
                   {['Lieferschein-Nr.', 'Kunde', 'Lieferdatum', 'Positionen', 'Gewicht', 'Lager', 'Status', 'Quelle'].map(h => (
                     <th key={h} className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-4 py-3">
                       {h}
@@ -117,10 +184,10 @@ export default function DeliveriesPage() {
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {isLoading && (
-                  <tr><td colSpan={8} className="px-4 py-12 text-center text-slate-400">Lädt...</td></tr>
+                  <tr><td colSpan={9} className="px-4 py-12 text-center text-slate-400">Lädt...</td></tr>
                 )}
                 {!isLoading && !data?.deliveries?.length && (
-                  <tr><td colSpan={8}><EmptyState message="Keine Lieferscheine gefunden" icon={Package} /></td></tr>
+                  <tr><td colSpan={9}><EmptyState message="Keine Lieferscheine gefunden" icon={Package} /></td></tr>
                 )}
                 {data?.deliveries?.map((delivery: Delivery) => (
                   <tr
@@ -128,6 +195,10 @@ export default function DeliveriesPage() {
                     className="hover:bg-slate-50 cursor-pointer transition-colors"
                     onClick={() => navigate(`/lieferscheine/${delivery._id}`)}
                   >
+                    <td className="w-10 pl-4 py-3" onClick={e => e.stopPropagation()}>
+                      <input type="checkbox" aria-label={`Lieferschein ${delivery.lieferscheinNr} auswählen`} className="accent-orange-500 cursor-pointer"
+                        checked={selected.has(delivery._id)} onChange={() => toggleOne(delivery._id)} />
+                    </td>
                     <td className="px-4 py-3">
                       <span className="font-mono text-sm font-medium text-slate-700">
                         {delivery.lieferscheinNr}

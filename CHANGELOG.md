@@ -5,6 +5,13 @@ Jede ausgelieferte Version bekommt einen Eintrag. Die App liest diese Datei unte
 
 Format: `## [Version] - Datum`, darunter optional `### Kategorie` und Stichpunkte mit `- `.
 
+## [1.2.0] - 2026-12-08
+
+### Neu
+- Bestellauswertung als PDF: In der Lieferscheine-Ansicht Lieferscheine per Häkchen auswählen (auch über mehrere Seiten, oder „Alle Treffer auswählen") und oben auf „Auswertung (PDF)" klicken. Die Tabelle zeigt pro Kunde, welche Ware wie oft bestellt wurde (Ware in den Spalten), mit Bestelldatum, Summen in Stück und Netto GG in kg sowie einer Gesamtzeile
+- Berücksichtigt werden nur Gasfüllungen mit Netto GG; negative Mengen (Rückgaben) bleiben außen vor. Die Kunden sind nach dem Erstelldatum des Lieferscheins sortiert, das Erstelldatum steht als „Bestelldatum" in einer eigenen Spalte
+- Optional kann ein Anhang mit Artikelverzeichnis und Lieferscheinliste beigefügt werden; bei mehr als 7 Artikeln wird die Tabelle im Querformat auf weitere Blöcke aufgeteilt
+
 ## [1.1.1] - 2026-11-04
 
 ### Behoben
