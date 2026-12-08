@@ -5,6 +5,11 @@ Jede ausgelieferte Version bekommt einen Eintrag. Die App liest diese Datei unte
 
 Format: `## [Version] - Datum`, darunter optional `### Kategorie` und Stichpunkte mit `- `.
 
+## [1.2.2] - 2026-12-08
+
+### Behoben
+- Die Update-Skripte (`update.sh`, `install.sh`) lassen sich jetzt direkt mit `./update.sh` bzw. `./install.sh` starten; bisher fehlte ihnen das Ausführungsrecht ("Permission denied")
+
 ## [1.2.1] - 2026-12-08
 
 ### Geändert
