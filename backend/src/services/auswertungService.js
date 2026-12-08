@@ -20,8 +20,18 @@ const isNettoGG = (p) => {
  * Aggregiert die gewählten Lieferscheine.
  *  - nur Positionen mit Netto GG zählen; Positionen ohne Netto GG werden gezählt, aber nicht ausgewertet
  *  - negative Mengen (Rückgaben, Gutschriften) bleiben außen vor
- *  - Zeilen = Kunden (Kundennummer, sonst Name), sortiert nach dem frühesten Erstelldatum (= Bestelldatum) der Lieferscheine
+ *  - Zeilen = Kunde + Lieferadresse: Hat eine Kundennummer mehrere Lieferadressen (z. B. mehrere Standorte), erscheint jede
+ *    Adresse als eigene Zeile; gleiche Adressen (auch abweichend geschrieben) werden zusammengefasst
+ *  - sortiert nach dem frühesten Erstelldatum (= Bestelldatum) der Lieferscheine
  */
+// Lieferadresse für den Vergleich vereinheitlichen: Groß-/Kleinschreibung, "Straße/Strasse/Str.", Satzzeichen, Leerzeichen
+const normAddr = (a) => [a?.strasse, a?.plz, a?.ort]
+  .map(v => String(v || '').toLowerCase().replace(/ß/g, 'ss').replace(/strasse/g, 'str').replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim())
+  .join('|');
+const addrLine = (a) => {
+  const city = [a?.plz, a?.ort].filter(Boolean).join(' ');
+  return [a?.strasse, city].filter(Boolean).join(', ');
+};
 function aggregate(deliveries, { lagerNames = {} } = {}) {
   const arts = new Map();
   const kunden = new Map();
@@ -39,11 +49,12 @@ function aggregate(deliveries, { lagerNames = {} } = {}) {
       const key = String(p.artikelnummer || p.beschreibung || '?').trim();
       if (!arts.has(key)) arts.set(key, { key, nr: p.artikelnummer || '–', name: p.beschreibung || p.artikelnummer || '–', kg: p.gewicht });
 
-      const ckey = String(d.kunde?.kundennummer || d.kunde?.name || '?').trim();
+      const kdKey = String(d.kunde?.kundennummer || d.kunde?.name || '?').trim();
+      const ckey = `${kdKey}||${normAddr(d.kunde?.adresse)}`;
       let c = kunden.get(ckey);
       if (!c) {
-        c = { key: ckey, nr: d.kunde?.kundennummer || '', name: d.kunde?.name || '(ohne Name)', ort: d.kunde?.adresse?.ort || '',
-              ids: new Set(), first: ts, last: ts, qty: {} };
+        c = { key: ckey, kdKey, nr: d.kunde?.kundennummer || '', name: d.kunde?.name || '(ohne Name)', ort: d.kunde?.adresse?.ort || '',
+              adresse: addrLine(d.kunde?.adresse), ids: new Set(), first: ts, last: ts, qty: {} };
         kunden.set(ckey, c);
       }
       c.qty[key] = (c.qty[key] || 0) + p.menge;
@@ -71,6 +82,8 @@ function aggregate(deliveries, { lagerNames = {} } = {}) {
 
   return {
     articles, customers, used, totQty, totCust,
+    customerCount: new Set(customers.map(c => c.kdKey)).size,
+    multiAddress: customers.length > new Set(customers.map(c => c.kdKey)).size,
     totStk: totQty.reduce((s, v) => s + v, 0),
     totKg: articles.reduce((s, a, i) => s + totQty[i] * a.kg, 0),
     lager,
@@ -181,9 +194,9 @@ function renderPdf(agg, { anhang = false, ersteller = '', now = new Date() } = {
     y += k0.subAdv;
 
     const metaCells = [
-      ['BESTELLDATUM', datum, 150], ['LIEFERSCHEINE', String(agg.used.length), 85], ['KUNDEN', String(agg.customers.length), 65],
-      ['ARTIKEL', String(agg.articles.length), 65], ['LAGER', agg.lager.join(', ') || '–', 140], ['STÜCK', fmtNum(agg.totStk), 70],
-      ['NETTO GG', `${fmtNum(agg.totKg)} kg`, U - (150 + 85 + 65 + 65 + 140 + 70)],
+      ['BESTELLDATUM', datum, 150], ['LIEFERSCHEINE', String(agg.used.length), 85], [agg.multiAddress ? 'KUNDEN / ADRESSEN' : 'KUNDEN', agg.multiAddress ? `${agg.customerCount} / ${agg.customers.length}` : String(agg.customers.length), 90],
+      ['ARTIKEL', String(agg.articles.length), 60], ['LAGER', agg.lager.join(', ') || '–', 130], ['STÜCK', fmtNum(agg.totStk), 70],
+      ['NETTO GG', `${fmtNum(agg.totKg)} kg`, U - (150 + 85 + 90 + 60 + 130 + 70)],
     ];
     rect(M, y, U, k0.metaH, C.zebra);
     doc.save().rect(M, y, U, k0.metaH).lineWidth(0.6).stroke(C.line).restore();
@@ -257,7 +270,7 @@ function renderPdf(agg, { anhang = false, ersteller = '', now = new Date() } = {
         if (ci % 2 === 1) rect(M, y, U, ROW_H, C.zebra);
         if (isLast) rect(xSum, y, sumW, ROW_H, C.sumLight);
         const d1 = fmtDate(c.first), d2 = fmtDate(c.last);
-        const sub = `${c.nr ? `Kd.-Nr. ${c.nr}` : ''}${c.nr && c.ort ? '  ·  ' : ''}${c.ort}`;
+        const sub = [c.nr ? `Kd.-Nr. ${c.nr}` : '', c.adresse || c.ort].filter(Boolean).join('  ·  ');
         if (k.compact) {
           // enge Zeile: Name fett, Kundennr./Ort grau dahinter (wenn Platz)
           txt(c.name, M + 5, y + mid(ROW_H, k.fName), wKunde - 8, { font: 'Helvetica-Bold', size: k.fName });
@@ -303,7 +316,7 @@ function renderPdf(agg, { anhang = false, ersteller = '', now = new Date() } = {
       txt('Netto GG in kg', M + 6, y + mid(k.extraH, k.fExtra), wKunde - 12, { size: k.fExtra, color: C.gray });
       blockArts.forEach((a, i) => txt(fmtNum(agg.totQty[offset + i] * a.kg), xArt + i * aw, y + mid(k.extraH, k.fExtra), aw, { size: k.fExtra, color: C.gray, align: 'center' }));
       y += k.extraH;
-      txt('bestellt von … Kunden', M + 6, y + mid(k.extraH, k.fExtra), wKunde - 12, { size: k.fExtra, color: C.gray });
+      txt(agg.multiAddress ? 'bestellt von … Lieferadressen' : 'bestellt von … Kunden', M + 6, y + mid(k.extraH, k.fExtra), wKunde - 12, { size: k.fExtra, color: C.gray });
       blockArts.forEach((a, i) => txt(String(agg.totCust[offset + i]), xArt + i * aw, y + mid(k.extraH, k.fExtra), aw, { size: k.fExtra, color: C.gray, align: 'center' }));
       y += k.extraH;
       // Rahmen + Spaltentrenner
@@ -323,7 +336,7 @@ function renderPdf(agg, { anhang = false, ersteller = '', now = new Date() } = {
       y += 32;
       txt('Artikelverzeichnis', M, y, U, { font: 'Helvetica-Bold', size: 12 });
       y += 18;
-      const aCols = [['Art.-Nr.', 80, 'left'], ['Bezeichnung', 230, 'left'], ['kg/Stück', 70, 'center'], ['Stück', 70, 'center'], ['Netto GG kg', 90, 'center'], ['Kunden', 70, 'center']];
+      const aCols = [['Art.-Nr.', 80, 'left'], ['Bezeichnung', 230, 'left'], ['kg/Stück', 70, 'center'], ['Stück', 70, 'center'], ['Netto GG kg', 90, 'center'], [agg.multiAddress ? 'Adressen' : 'Kunden', 70, 'center']];
       const aTotal = aCols.reduce((s, c) => s + c[1], 0);
       rect(M, y, aTotal, 20, C.slate);
       let ax = M;

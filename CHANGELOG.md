@@ -5,6 +5,11 @@ Jede ausgelieferte Version bekommt einen Eintrag. Die App liest diese Datei unte
 
 Format: `## [Version] - Datum`, darunter optional `### Kategorie` und Stichpunkte mit `- `.
 
+## [1.2.4] - 2026-12-08
+
+### Geändert
+- Bestellauswertung: Hat ein Kunde unter derselben Kundennummer mehrere Lieferadressen (z. B. Berger mit mehreren Standorten), erscheint jede Lieferadresse als eigene Zeile. Unter dem Namen steht die Lieferadresse; gleiche Adressen (auch in anderer Schreibweise, z. B. „Hauptstr." und „Hauptstraße") werden weiter zusammengefasst
+
 ## [1.2.3] - 2026-12-08
 
 ### Geändert
