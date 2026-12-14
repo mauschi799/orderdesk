@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:26-alpine
 # git: Repo aktualisieren; docker-cli + compose: Images bauen und Container neu starten
 RUN apk add --no-cache git docker-cli docker-cli-compose
 WORKDIR /app

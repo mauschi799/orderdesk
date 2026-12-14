@@ -1,7 +1,7 @@
-FROM node:20-alpine
+FROM node:26-alpine
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci --only=production
+RUN npm ci --omit=dev
 COPY . .
 
 # Versionsinfo (wird von update.sh/install.sh per Build-Arg übergeben)

@@ -5,6 +5,11 @@ Jede ausgelieferte Version bekommt einen Eintrag. Die App liest diese Datei unte
 
 Format: `## [Version] - Datum`, darunter optional `### Kategorie` und Stichpunkte mit `- `.
 
+## [1.3.1] - 2026-12-14
+
+### Geändert
+- Node.js wurde von Version 20 (seit April 2026 ohne Sicherheits-Updates) auf die aktuelle Langzeitversion 26 umgestellt (Backend, Oberfläche, Updater). Patch-Updates der Basis-Images werden künftig wöchentlich automatisch eingespielt
+
 ## [1.3.0] - 2026-12-14
 
 ### Neu
