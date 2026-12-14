@@ -340,7 +340,7 @@ export default function UsersPage() {
           {/* PIN */}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-2">
-              PIN {editingUser ? '(leer lassen = unverändert)' : '*'}
+              PIN (mind. 6 Ziffern, keine Folge/Wiederholung) {editingUser ? '– leer lassen = unverändert' : '*'}
             </label>
             <div className="flex items-center gap-3 mb-2">
               <div className="flex gap-2">

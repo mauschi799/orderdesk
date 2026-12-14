@@ -5,6 +5,7 @@ const AuditLog = require('../models/AuditLog');
 const Warehouse = require('../models/Warehouse');
 const { auth, requireRole } = require('../middleware/auth');
 const { createAuditLog } = require('../services/auditService');
+const { escapeRegex } = require('../utils/regex');
 const { notifyStatusChange, notifyLagerChange } = require('../services/pushService');
 const { aggregate, renderPdf } = require('../services/auswertungService');
 const mongoose = require('mongoose');
@@ -30,10 +31,11 @@ router.get('/', auth, async (req, res) => {
       if (endDate) filter.lieferdatum.$lte = new Date(endDate);
     }
     if (search) {
+      const rx = new RegExp(escapeRegex(search), 'i');   // Nutzereingabe nie als Regex-Muster auswerten
       filter.$or = [
-        { lieferscheinNr: new RegExp(search, 'i') },
-        { 'kunde.name': new RegExp(search, 'i') },
-        { 'kunde.kundennummer': new RegExp(search, 'i') }
+        { lieferscheinNr: rx },
+        { 'kunde.name': rx },
+        { 'kunde.kundennummer': rx }
       ];
     }
 

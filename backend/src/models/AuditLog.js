@@ -11,7 +11,7 @@ const auditSchema = new mongoose.Schema({
     type: String,
     required: true,
     enum: [
-      'login', 'logout',
+      'login', 'logout', 'login_fehlgeschlagen',
       'lieferschein_erstellt', 'lieferschein_geaendert', 'lieferschein_geloescht',
       'status_geaendert', 'lager_zugewiesen', 'gedruckt',
       'auslieferung_gestartet', 'auslieferung_abgeschlossen',

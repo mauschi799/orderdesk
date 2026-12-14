@@ -6,7 +6,9 @@ interface AuthState {
   token: string | null;
   permissions: string[];
   isAuthenticated: boolean;
-  setAuth: (user: User, token: string, permissions: string[]) => void;
+  pinWeak: boolean;                       // Server hat beim Login gemeldet: PIN ist zu einfach
+  setPinWeak: (weak: boolean) => void;
+  setAuth: (user: User, token: string, permissions: string[], pinWeak?: boolean) => void;
   clearAuth: () => void;
   hasPermission: (permission: string) => boolean;
   hasRole: (...roles: Role[]) => boolean;
@@ -27,19 +29,26 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch { return []; }
   })(),
   isAuthenticated: !!localStorage.getItem('orderdesk_token'),
+  pinWeak: localStorage.getItem('orderdesk_pin_weak') === '1',
+  setPinWeak: (weak) => {
+    if (weak) localStorage.setItem('orderdesk_pin_weak', '1'); else localStorage.removeItem('orderdesk_pin_weak');
+    set({ pinWeak: weak });
+  },
 
-  setAuth: (user, token, permissions) => {
+  setAuth: (user, token, permissions, pinWeak = false) => {
+    if (pinWeak) localStorage.setItem('orderdesk_pin_weak', '1'); else localStorage.removeItem('orderdesk_pin_weak');
     localStorage.setItem('orderdesk_token', token);
     localStorage.setItem('orderdesk_user', JSON.stringify(user));
     localStorage.setItem('orderdesk_permissions', JSON.stringify(permissions));
-    set({ user, token, permissions, isAuthenticated: true });
+    set({ user, token, permissions, isAuthenticated: true, pinWeak });
   },
 
   clearAuth: () => {
     localStorage.removeItem('orderdesk_token');
     localStorage.removeItem('orderdesk_user');
     localStorage.removeItem('orderdesk_permissions');
-    set({ user: null, token: null, permissions: [], isAuthenticated: false });
+    localStorage.removeItem('orderdesk_pin_weak');
+    set({ user: null, token: null, permissions: [], isAuthenticated: false, pinWeak: false });
   },
 
   hasPermission: (permission) => get().permissions.includes(permission),

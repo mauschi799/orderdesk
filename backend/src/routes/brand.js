@@ -50,6 +50,7 @@ router.get('/favicon', async (req, res) => {
       const mime = mimeMatch ? mimeMatch[1] : 'image/x-icon';
       const buffer = Buffer.from(data, 'base64');
       res.set('Content-Type', mime);
+      res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");   // z. B. SVG darf keine Skripte ausführen
       res.set('Cache-Control', 'public, max-age=3600');
       return res.send(buffer);
     }

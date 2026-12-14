@@ -175,6 +175,7 @@ export const calcNettoGG = (positionen: any[]) => {
 export const AKTION_LABELS: Record<string, string> = {
   login: 'Angemeldet',
   logout: 'Abgemeldet',
+  login_fehlgeschlagen: 'Anmeldung fehlgeschlagen',
   lieferschein_erstellt: 'Lieferschein erstellt',
   lieferschein_geaendert: 'Lieferschein geändert',
   lieferschein_geloescht: 'Lieferschein gelöscht',

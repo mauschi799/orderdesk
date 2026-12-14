@@ -2,6 +2,11 @@ const express = require('express');
 const User = require('../models/User');
 const { auth, requireRole } = require('../middleware/auth');
 const { createAuditLog } = require('../services/auditService');
+const { checkNewPin } = require('../utils/pinPolicy');
+
+// Nur diese Felder dürfen über die Benutzerverwaltung gesetzt werden (kein Durchreichen beliebiger Felder)
+const USER_FIELDS = ['name', 'username', 'pin', 'role', 'depot', 'filiale', 'isActive', 'lagerMelden', 'lagerLesen'];
+const pickUser = (body) => Object.fromEntries(USER_FIELDS.filter(k => body[k] !== undefined).map(k => [k, body[k]]));
 
 const router = express.Router();
 
@@ -18,8 +23,11 @@ router.get('/', auth, requireRole('administrator'), async (req, res) => {
 // POST /api/users
 router.post('/', auth, requireRole('administrator'), async (req, res) => {
   try {
+    const data = pickUser(req.body);
+    const pinProblem = checkNewPin(data.pin);
+    if (pinProblem) return res.status(400).json({ message: pinProblem });
     const user = await User.create({
-      ...req.body,
+      ...data,
       createdBy: req.user._id
     });
 
@@ -41,9 +49,13 @@ router.post('/', auth, requireRole('administrator'), async (req, res) => {
 // PUT /api/users/:id
 router.put('/:id', auth, requireRole('administrator'), async (req, res) => {
   try {
-    const { pin, ...updateData } = req.body;
+    const { pin, ...updateData } = pickUser(req.body);
     const user = await User.findById(req.params.id);
     if (!user) return res.status(404).json({ message: 'Benutzer nicht gefunden' });
+    if (pin) {
+      const pinProblem = checkNewPin(pin);
+      if (pinProblem) return res.status(400).json({ message: pinProblem });
+    }
 
     Object.assign(user, updateData);
     if (pin) user.pin = pin;

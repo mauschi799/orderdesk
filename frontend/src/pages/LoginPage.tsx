@@ -7,7 +7,9 @@ import { authApi } from '../api';
 import { useAuthStore } from '../store/authStore';
 import { useBrandStore } from '../store/brandStore';
 
-const PIN_LENGTH = 4;
+const MIN_PIN = 4;        // ältere PINs haben 4 Ziffern; neue PINs mindestens 6 (Server-Regel)
+const MAX_PIN = 12;
+const MIN_DOTS = 6;
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -22,7 +24,7 @@ export default function LoginPage() {
     mutationFn: ({ username, pin }: { username: string; pin: string }) =>
       authApi.login(username, pin),
     onSuccess: (data) => {
-      setAuth(data.user, data.token, data.permissions);
+      setAuth(data.user, data.token, data.permissions, !!data.pinSchwach);
       navigate('/kanban');
     },
     onError: (err: any) => {
@@ -31,28 +33,24 @@ export default function LoginPage() {
     }
   });
 
-  const submitIfComplete = (value: string) => {
-    if (value.length === PIN_LENGTH && username) {
-      loginMutation.mutate({ username, pin: value });
-    }
+  // Keine automatische Anmeldung mehr bei fester Länge (PINs sind jetzt unterschiedlich lang): Knopf oder Enter
+  const submit = () => {
+    if (username && pin.length >= MIN_PIN && !loginMutation.isPending) loginMutation.mutate({ username, pin });
   };
 
   // Physische Tastatur / mobile Zifferntastatur (verstecktes Input-Feld)
   const handlePinChange = (raw: string) => {
-    const digits = raw.replace(/\D/g, '').slice(0, PIN_LENGTH);
+    const digits = raw.replace(/\D/g, '').slice(0, MAX_PIN);
     setPin(digits);
     setError('');
-    submitIfComplete(digits);
   };
 
   // On-screen Ziffernblock (Touch)
   const handlePinInput = (digit: string) => {
-    if (pin.length >= PIN_LENGTH) return;
-    const newPin = pin + digit;
-    setPin(newPin);
+    if (pin.length >= MAX_PIN) return;
+    setPin(pin + digit);
     setError('');
     pinInputRef.current?.focus();
-    submitIfComplete(newPin);
   };
 
   const handleDelete = () => { setPin(p => p.slice(0, -1)); pinInputRef.current?.focus(); };
@@ -105,7 +103,7 @@ export default function LoginPage() {
             </label>
             <div className="relative">
               <div className="flex justify-center gap-3">
-                {Array.from({ length: PIN_LENGTH }).map((_, i) => (
+                {Array.from({ length: Math.max(MIN_DOTS, pin.length) }).map((_, i) => (
                   <div
                     key={i}
                     className={`pin-dot transition-all duration-150 ${i < pin.length ? 'filled scale-110' : ''}`}
@@ -120,9 +118,10 @@ export default function LoginPage() {
                 inputMode="numeric"
                 pattern="[0-9]*"
                 autoComplete="off"
-                maxLength={PIN_LENGTH}
+                maxLength={MAX_PIN}
                 value={pin}
                 onChange={e => handlePinChange(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && submit()}
                 disabled={loginMutation.isPending}
                 aria-label="PIN"
                 className="absolute inset-0 w-full h-full opacity-0 cursor-default"
@@ -166,18 +165,20 @@ export default function LoginPage() {
             })}
           </div>
 
+          <button
+            onClick={submit}
+            disabled={!username || pin.length < MIN_PIN || loginMutation.isPending}
+            className="mt-4 w-full h-12 rounded-xl bg-orange-500 hover:bg-orange-600 text-white font-semibold disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+          >
+            Anmelden
+          </button>
+
           {loginMutation.isPending && (
             <div className="mt-4 text-center text-sm text-slate-500 animate-pulse">
               Anmeldung läuft...
             </div>
           )}
 
-          {/* Hint */}
-          <div className="mt-5 pt-4 border-t border-slate-100">
-            <p className="text-xs text-slate-400 text-center">
-              Demo: admin / 1234 • disponent / 2345 • lagerist / 3456
-            </p>
-          </div>
         </div>
       </div>
     </div>

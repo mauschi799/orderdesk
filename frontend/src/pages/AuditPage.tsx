@@ -10,6 +10,7 @@ import { Warehouse } from '../types';
 const AKTION_OPTIONS = [
   { value: '', label: 'Alle Aktionen' },
   { value: 'login', label: 'Anmeldungen' },
+  { value: 'login_fehlgeschlagen', label: 'Fehlgeschlagene Anmeldungen' },
   { value: 'status_geaendert', label: 'Statusänderungen' },
   { value: 'lager_zugewiesen', label: 'Lagerzuweisungen' },
   { value: 'gedruckt', label: 'Druckaufträge' },
@@ -22,6 +23,7 @@ const AKTION_OPTIONS = [
 
 const AKTION_ICON_COLORS: Record<string, string> = {
   login: 'bg-green-100 text-green-600',
+  login_fehlgeschlagen: 'bg-red-100 text-red-600',
   logout: 'bg-slate-100 text-slate-500',
   status_geaendert: 'bg-blue-100 text-blue-600',
   lager_zugewiesen: 'bg-amber-100 text-amber-600',

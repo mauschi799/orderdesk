@@ -19,6 +19,7 @@ export default function SettingsPage() {
   const changePinMutation = useMutation({
     mutationFn: () => authApi.changePin(currentPin, newPin),
     onSuccess: () => {
+      useAuthStore.getState().setPinWeak(false);
       setPinSuccess(true);
       setCurrentPin('');
       setNewPin('');
@@ -46,7 +47,7 @@ export default function SettingsPage() {
     if (activeField === 'confirm' && confirmPin.length < maxLen) setConfirmPin(p => p + digit);
   };
 
-  const canSubmit = currentPin.length >= 4 && newPin.length >= 4 && newPin === confirmPin;
+  const canSubmit = currentPin.length >= 4 && newPin.length >= 6 && newPin === confirmPin;
   const pinMismatch = confirmPin.length >= newPin.length && newPin !== confirmPin && confirmPin.length > 0;
 
   const PinField = ({
@@ -69,7 +70,7 @@ export default function SettingsPage() {
         )}
       >
         <div className="flex gap-2">
-          {Array.from({ length: Math.max(4, value.length) }).map((_, i) => (
+          {Array.from({ length: Math.max(fieldKey === 'current' ? 4 : 6, value.length) }).map((_, i) => (
             <div
               key={i}
               className={cn(
@@ -85,7 +86,7 @@ export default function SettingsPage() {
         {fieldKey === 'confirm' && pinMismatch && (
           <AlertCircle className="w-4 h-4 text-red-500 ml-auto" />
         )}
-        {fieldKey === 'confirm' && !pinMismatch && confirmPin.length >= 4 && newPin === confirmPin && (
+        {fieldKey === 'confirm' && !pinMismatch && confirmPin.length >= 6 && newPin === confirmPin && (
           <CheckCircle className="w-4 h-4 text-green-500 ml-auto" />
         )}
       </button>
@@ -137,7 +138,7 @@ export default function SettingsPage() {
             <Key className="w-4 h-4 text-orange-500" />
             PIN ändern
           </h2>
-          <p className="text-xs text-slate-400 mb-5">Mindestens 4 Ziffern</p>
+          <p className="text-xs text-slate-400 mb-5">Neue PIN: mindestens 6 Ziffern, keine einfache Zahlenfolge (z. B. 123456) und keine Wiederholung (z. B. 111111)</p>
 
           <div className="space-y-3 mb-5">
             <PinField label="Aktuelle PIN" value={currentPin} fieldKey="current" />

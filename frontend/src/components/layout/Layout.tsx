@@ -8,7 +8,7 @@ import { authApi } from '../../api';
 import { ROLE_LABELS, cn } from '../../utils';
 
 export default function Layout() {
-  const { user, clearAuth, hasRole } = useAuthStore();
+  const { user, clearAuth, hasRole, pinWeak } = useAuthStore();
   const navigate = useNavigate();
   const location = useLocation();
   const { settings } = useBrandStore();
@@ -220,7 +220,17 @@ export default function Layout() {
           </div>
         </div>
 
-        <main className="flex-1 overflow-auto safe-bottom safe-left safe-right"><Outlet /></main>
+        <main className="flex-1 overflow-auto safe-bottom safe-left safe-right">
+          {pinWeak && (
+            <div className="px-4 py-2.5 bg-amber-50 border-b border-amber-200 text-sm text-amber-800 flex flex-wrap items-center gap-x-2">
+              <span className="font-semibold">Deine PIN ist zu einfach.</span>
+              <span>Bitte lege unter</span>
+              <NavLink to="/einstellungen" className="underline font-medium hover:text-amber-950">Einstellungen → Mein Konto</NavLink>
+              <span>eine neue PIN mit mindestens 6 Ziffern fest (keine Zahlenfolge wie 123456, keine Wiederholung).</span>
+            </div>
+          )}
+          <Outlet />
+        </main>
       </div>
     </div>
   );

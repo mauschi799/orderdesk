@@ -14,7 +14,9 @@ const storage = multer.diskStorage({
   destination: uploadDir,
   filename: (req, file, cb) => {
     const unique = Date.now() + '-' + Math.random().toString(36).slice(2);
-    cb(null, unique + path.extname(file.originalname));
+    // Endung aus dem erlaubten Dateityp ableiten (nicht aus dem vom Nutzer gelieferten Namen: verhindert z. B. .html-Dateien)
+    const ext = { 'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp' }[file.mimetype] || '.bin';
+    cb(null, unique + ext);
   },
 });
 const upload = multer({

@@ -5,6 +5,25 @@ Jede ausgelieferte Version bekommt einen Eintrag. Die App liest diese Datei unte
 
 Format: `## [Version] - Datum`, darunter optional `### Kategorie` und Stichpunkte mit `- `.
 
+## [1.3.0] - 2026-12-14
+
+### Neu
+- Sicherheitshinweis bei zu einfacher PIN: Wer sich mit einer schwachen PIN (z. B. 1234, 2345) anmeldet, sieht oben einen Hinweis und kann unter Einstellungen → Mein Konto eine neue PIN festlegen
+- Fehlgeschlagene Anmeldungen werden im Audit-Log festgehalten (Filter „Fehlgeschlagene Anmeldungen")
+
+### Geändert
+- PINs: Neue oder geänderte PINs brauchen mindestens 6 Ziffern und dürfen keine einfache Folge (123456), Wiederholung (111111) oder bekannte Demo-PIN sein. Bestehende 4-stellige PINs funktionieren weiter, bis sie geändert werden
+- Anmeldung: Die PIN wird nicht mehr automatisch nach 4 Ziffern geprüft; stattdessen „Anmelden" klicken oder Enter drücken (PINs bis 12 Ziffern möglich)
+- Die Demo-Zugangsdaten werden auf der Anmeldeseite nicht mehr angezeigt
+- Schutz gegen Durchprobieren: Nach 8 Fehlversuchen wird nur der betroffene Benutzer für 15 Minuten gesperrt (bisher konnten wenige Fehlversuche alle Benutzer sperren). Im Audit-Log steht jetzt die echte Adresse des Rechners statt der des Servers
+- Sicherheits-Header und strenge Content-Security-Policy für die Oberfläche; Schriften und Kartenstile werden vom eigenen Server geladen (kein Abruf bei Google oder unpkg mehr)
+- Sicherheits-Updates der eingesetzten Bibliotheken (u. a. express, axios, multer)
+- Benutzerverwaltung nimmt nur noch die vorgesehenen Felder an
+
+### Behoben
+- Suche in der Lieferscheinliste: Sonderzeichen wie ( [ + führten zu Fehlern und konnten den Server stark auslasten
+- Hochgeladene Dokumente (Fahrer, Fahrzeuge) werden immer mit zum Dateityp passender Endung gespeichert
+
 ## [1.2.4] - 2026-12-08
 
 ### Geändert

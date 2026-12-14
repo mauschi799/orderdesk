@@ -30,16 +30,21 @@ const { ensureDefaultWarehouses } = require('./services/warehouseService');
 
 const app = express();
 
-// Läuft hinter nginx (docker-compose) – für korrekte req.ip (Rate-Limit, Audit-Log)
-app.set('trust proxy', 1);
+// Läuft hinter nginx UND dem Caddy-Proxy (docker-compose): 2 vertrauenswürdige Hops, damit req.ip die echte Client-Adresse ist
+// (Rate-Limit pro Nutzer-IP, Audit-Log). Bei anderer Topologie über TRUST_PROXY_HOPS anpassen (0 = kein Proxy).
+// Wichtig: Das Backend darf dann nicht direkt aus dem Netz erreichbar sein, sonst lässt sich X-Forwarded-For fälschen.
+const hops = parseInt(process.env.TRUST_PROXY_HOPS ?? '2', 10);
+app.set('trust proxy', Number.isNaN(hops) ? 2 : hops);
 
-app.use(helmet({ contentSecurityPolicy: false }));
+app.use(helmet());
 app.use(cors({ origin: process.env.FRONTEND_URL || 'http://localhost:3000', credentials: true }));
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 500 }));
 app.use('/api/geocode/', rateLimit({ windowMs: 60 * 1000, max: 30 }));
 if (process.env.NODE_ENV !== 'test') app.use(morgan('combined'));
-app.use(express.json({ limit: '15mb' }));
-app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+// Nur die Logo-/Favicon-Uploads (Base64) dürfen große Bodies senden; überall sonst 1 MB
+app.use('/api/brand', express.json({ limit: '3mb' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 app.use('/api/auth',       authRoutes);
 app.use('/api/deliveries', deliveryRoutes);

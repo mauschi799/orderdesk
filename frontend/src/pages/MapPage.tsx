@@ -6,8 +6,9 @@ import { PageHeader, StatusBadge, Modal, Button } from '../components/ui';
 import { formatDate, formatDateTime, calcGesamtgewicht, calcNettoGG, formatWeight, STATUS_LABELS, cn } from '../utils';
 import { Delivery, Warehouse } from '../types';
 import { useNavigate } from 'react-router-dom';
-
-const LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
+import markerIcon from 'leaflet/dist/images/marker-icon.png';
+import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 
 const STATUS_MAP_COLORS: Record<string, string> = {
   neu: '#64748b',
@@ -126,24 +127,18 @@ export default function MapPage() {
 
   // ── Initialize Leaflet ────────────────────────────────────────────────────────
   useEffect(() => {
-    if (!document.querySelector(`link[href="${LEAFLET_CSS}"]`)) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = LEAFLET_CSS;
-      document.head.appendChild(link);
-    }
-
     let cancelled = false;
     const init = async () => {
       if (!mapContainerRef.current || mapRef.current) return;
       const L = (await import('leaflet')).default;
+      await import('leaflet/dist/leaflet.css');   // lokal aus dem Paket (kein Nachladen von unpkg.com)
       if (cancelled) return;
       leafletRef.current = L;
       delete (L.Icon.Default.prototype as any)._getIconUrl;
       L.Icon.Default.mergeOptions({
-        iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-        iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-        shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
+        iconRetinaUrl: markerIcon2x,
+        iconUrl: markerIcon,
+        shadowUrl: markerShadow,
       });
       const map = L.map(mapContainerRef.current, { center: [49.75, 6.64], zoom: 9 });
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
